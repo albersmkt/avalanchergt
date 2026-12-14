@@ -126,3 +126,21 @@ def test_chunk_upload_and_private_download(setup):
     assert b''.join(parts)==content
     assert client(setup,2).get('/comprovante/1?chunk=0').status_code==403
     assert c.get('/arquivo/1').status_code==200
+
+def test_storage_database_policy(setup):
+    c=client(setup); post(c,'opening')
+    post(c,'cash',amount='1',receipts=(io.BytesIO(b'%PDF-1.4\n%%EOF'),'test.pdf'))
+    with setup.app_context():
+        if mod.POSTGRES:
+            connection=mod.db().conn
+            connection.execute("DO $$ BEGIN CREATE ROLE avalanche_policy_test NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$")
+            connection.execute('GRANT USAGE ON SCHEMA public TO avalanche_policy_test')
+            connection.execute('GRANT SELECT ON receipts TO avalanche_policy_test')
+            connection.execute('SET ROLE avalanche_policy_test')
+            mod.g.role='Consulta'
+            assert mod.db().execute('SELECT count(*) FROM receipts').fetchone()[0]==0
+            mod.g.role='Tesouraria'
+            assert mod.db().execute('SELECT count(*) FROM receipts').fetchone()[0]==1
+        else:
+            mod.g.role='Consulta'
+            with pytest.raises(sqlite3.DatabaseError): mod.db().execute('SELECT data FROM receipts').fetchall()

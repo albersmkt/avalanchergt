@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS users(id SERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT, role TEXT NOT NULL CHECK(role IN ('Administrador','Tesouraria','Consulta')),active INTEGER NOT NULL DEFAULT 1, verified INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tokens(hash TEXT PRIMARY KEY,user_id INTEGER REFERENCES users(id),expires TEXT NOT NULL,used INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS accounts(id SERIAL PRIMARY KEY,kind TEXT CHECK(kind IN ('Entrada','Saída')),description TEXT NOT NULL,category TEXT NOT NULL,amount INTEGER CHECK(amount>0),due TEXT NOT NULL,party TEXT,notes TEXT,status TEXT NOT NULL DEFAULT 'Em aberto',movement_id INTEGER);
-CREATE TABLE IF NOT EXISTS movements(id SERIAL PRIMARY KEY,kind TEXT NOT NULL,description TEXT NOT NULL,category TEXT NOT NULL,amount INTEGER NOT NULL,date TEXT NOT NULL,party TEXT,method TEXT,notes TEXT,user_id INTEGER NOT NULL REFERENCES users(id),account_id INTEGER REFERENCES accounts(id),reversal_of INTEGER UNIQUE REFERENCES movements(id),request_key TEXT UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS accounts(id SERIAL PRIMARY KEY,kind TEXT CHECK(kind IN ('Entrada','Saída')),description TEXT NOT NULL,category TEXT NOT NULL,amount BIGINT CHECK(amount>0),due TEXT NOT NULL,party TEXT,notes TEXT,status TEXT NOT NULL DEFAULT 'Em aberto',movement_id INTEGER);
+CREATE TABLE IF NOT EXISTS movements(id SERIAL PRIMARY KEY,kind TEXT NOT NULL,description TEXT NOT NULL,category TEXT NOT NULL,amount BIGINT NOT NULL,date TEXT NOT NULL,party TEXT,method TEXT,notes TEXT,user_id INTEGER NOT NULL REFERENCES users(id),account_id INTEGER REFERENCES accounts(id),reversal_of INTEGER UNIQUE REFERENCES movements(id),request_key TEXT UNIQUE NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS one_opening ON movements(kind) WHERE kind='Abertura';
 CREATE TABLE IF NOT EXISTS receipts(id SERIAL PRIMARY KEY,movement_id INTEGER REFERENCES movements(id),name TEXT,mime TEXT,data BYTEA);
 CREATE TABLE IF NOT EXISTS audit(id SERIAL PRIMARY KEY,user_id INTEGER REFERENCES users(id),date TEXT NOT NULL,action TEXT NOT NULL,record TEXT NOT NULL);
@@ -35,3 +35,7 @@ DROP POLICY IF EXISTS private_receipts ON receipts;
 CREATE POLICY private_receipts ON receipts USING (current_setting('app.role',true) IN ('Administrador','Tesouraria')) WITH CHECK (current_setting('app.role',true) IN ('Administrador','Tesouraria'));
 
 CREATE TABLE IF NOT EXISTS uploads(token TEXT,part INTEGER,user_id INTEGER REFERENCES users(id),name TEXT,data BYTEA,created TEXT,PRIMARY KEY(token,part));
+ALTER TABLE uploads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE uploads FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS private_uploads ON uploads;
+CREATE POLICY private_uploads ON uploads USING (current_setting('app.role',true) IN ('Administrador','Tesouraria')) WITH CHECK (current_setting('app.role',true) IN ('Administrador','Tesouraria'));
