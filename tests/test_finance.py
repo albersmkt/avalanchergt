@@ -167,3 +167,25 @@ def test_initial_password_empty_database(tmp_path,monkeypatch):
     with anon.session_transaction() as s: csrf=s['csrf']
     assert anon.post('/entrar',data=dict(csrf=csrf,email='fabianoalbers@gmail.com',password='another-initial-password')).status_code==200
     assert anon.post('/entrar',data=dict(csrf=csrf,email='fabianoalbers@gmail.com',password=password)).status_code==302
+
+def test_individual_initial_credential(tmp_path,monkeypatch):
+    import json
+    from datetime import datetime,timedelta,timezone
+    from pathlib import Path
+    mod.app.config.update(TESTING=True,DATABASE=str(tmp_path/'individual.db'))
+    mod.init()
+    if mod.POSTGRES:
+        with mod.app.app_context():
+            mod.db().conn.execute('TRUNCATE receipts,uploads,audit,movements,accounts,tokens,attempts,users RESTART IDENTITY CASCADE')
+    password='random-test-only-individual-secret'
+    config={'email':'fabianoalbers@gmail.com','password_hash':mod.generate_password_hash(password),'expires':(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()}
+    (tmp_path/'initial_access.json').write_text(json.dumps(config))
+    monkeypatch.setattr(mod,'ROOT',tmp_path)
+    monkeypatch.delenv('ADMIN_INITIAL_PASSWORD',raising=False)
+    c=mod.app.test_client();c.get('/entrar')
+    with c.session_transaction() as s: csrf=s['csrf']
+    assert c.post('/entrar',data=dict(csrf=csrf,email='fabianoalbers@gmail.com',password='incorrect')).status_code==200
+    assert c.post('/entrar',data=dict(csrf=csrf,email='fabianoalbers@gmail.com',password=password)).status_code==302
+    with mod.app.app_context():
+        assert mod.db().execute('SELECT count(*) FROM users').fetchone()[0]==1
+        assert mod.db().execute('SELECT count(*) FROM movements').fetchone()[0]==0

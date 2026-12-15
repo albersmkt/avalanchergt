@@ -170,10 +170,16 @@ def limited(key):
     count=row['count']+1 if row and row['last']>recent else 1
     db().execute('INSERT OR REPLACE INTO attempts VALUES(?,?,?)',(key,count,now()))
 def bootstrap_admin(email, password):
-    """Provisiona somente um banco vazio, mediante segredo privado do deploy."""
+    """Provisiona apenas um banco vazio com credencial individual autorizada."""
     initial=os.environ.get('ADMIN_INITIAL_PASSWORD','')
-    if email!='fabianoalbers@gmail.com' or len(initial)<12 or not secrets.compare_digest(password.encode(),initial.encode()):
-        return
+    if email!='fabianoalbers@gmail.com': return
+    valid=len(initial)>=12 and secrets.compare_digest(password.encode(),initial.encode())
+    provision=ROOT/'initial_access.json'
+    if not valid and provision.exists():
+        config=json.loads(provision.read_text())
+        if config['email']==email and datetime.fromisoformat(config['expires'])>datetime.now(ZoneInfo('UTC')):
+            valid=check_password_hash(config['password_hash'],password)
+    if not valid: return
     c=db(); locked=False; previous_role=g.role
     try:
         if POSTGRES:
@@ -185,7 +191,7 @@ def bootstrap_admin(email, password):
             g.role='Administrador'
             c.execute('INSERT INTO users(email,password,role,verified) VALUES(?,?,?,1)',(email,generate_password_hash(password),'Administrador'))
             g.uid=c.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone()['id']
-            audit('Administrador ativado pelo segredo inicial da hospedagem; sem confirmação por e-mail',g.uid)
+            audit('Administrador ativado por credencial inicial autorizada; sem confirmação por e-mail',g.uid)
         c.commit()
     except Exception:
         c.rollback(); raise
