@@ -144,3 +144,26 @@ def test_storage_database_policy(setup):
         else:
             mod.g.role='Consulta'
             with pytest.raises(sqlite3.DatabaseError): mod.db().execute('SELECT data FROM receipts').fetchall()
+
+def test_initial_password_empty_database(tmp_path,monkeypatch):
+    mod.app.config.update(TESTING=True,DATABASE=str(tmp_path/'initial.db'))
+    if mod.POSTGRES:
+        with mod.app.app_context():
+            mod.db().conn.execute('DROP SCHEMA public CASCADE; CREATE SCHEMA public')
+    else: mod.init()
+    password='initial-password-only-for-tests'
+    monkeypatch.setenv('ADMIN_INITIAL_PASSWORD',password)
+    c=mod.app.test_client(); c.get('/entrar')
+    with c.session_transaction() as s: csrf=s['csrf']
+    assert c.post('/entrar',data=dict(csrf=csrf,email='fabianoalbers@gmail.com',password='wrong')).status_code==200
+    assert c.post('/entrar',data=dict(csrf=csrf,email='fabianoalbers@gmail.com',password=password)).status_code==302
+    assert c.get('/').status_code==200
+    with mod.app.app_context():
+        assert mod.db().execute('SELECT count(*) FROM users').fetchone()[0]==1
+        assert mod.db().execute('SELECT count(*) FROM movements').fetchone()[0]==0
+    # Changing the environment secret must never reset an existing account.
+    monkeypatch.setenv('ADMIN_INITIAL_PASSWORD','another-initial-password')
+    anon=mod.app.test_client(); anon.get('/entrar')
+    with anon.session_transaction() as s: csrf=s['csrf']
+    assert anon.post('/entrar',data=dict(csrf=csrf,email='fabianoalbers@gmail.com',password='another-initial-password')).status_code==200
+    assert anon.post('/entrar',data=dict(csrf=csrf,email='fabianoalbers@gmail.com',password=password)).status_code==302

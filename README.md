@@ -70,3 +70,9 @@ A configuração `vercel.json` direciona as requisições para Flask. **Na Verce
 5. Faça o deploy, execute `invite-admin` com a conexão de produção e SMTP configurado e confirme o e-mail. Nenhum saldo será criado automaticamente. Abra **Caixa** e informe o saldo real apenas após a ativação.
 
 Use bancos separados para Preview e Production. Habilite backups e recuperação pontual no provedor PostgreSQL. A suite também pode executar contra um banco PostgreSQL **exclusivo para testes** com `DATABASE_URL=... .venv/bin/python -m pytest -q`; ela limpa as tabelas desse banco. Nunca rode essa suite na conexão de produção.
+
+## Primeiro acesso simplificado (sem SMTP)
+
+Alternativa solicitada pelo responsável: configure `ADMIN_INITIAL_PASSWORD` como **Secret / Production** na Vercel, com uma senha exclusiva de pelo menos 12 caracteres. Após novo deploy, entre com `fabianoalbers@gmail.com` e essa senha. A primeira autenticação correta cria as tabelas, caso ausentes, e o administrador **somente se não houver usuários no banco**. Para criar as tabelas a conexão precisa de permissão DDL no schema public. A senha é armazenada com scrypt; não existe senha padrão. Nenhum saldo é lançado.
+
+Esse modo substitui a confirmação por e-mail do primeiro administrador pela configuração privada do proprietário na hospedagem. Não valida a posse da caixa postal. Convites de outros usuários e recuperação continuam dependendo de SMTP. Após o primeiro acesso, remova `ADMIN_INITIAL_PASSWORD` das configurações da Vercel: a senha persistida no banco continua funcionando. Alterar essa variável nunca redefine ou reativa contas existentes. Um banco com usuários não é modificado por esse mecanismo.

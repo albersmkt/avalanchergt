@@ -169,10 +169,38 @@ def limited(key):
     if row and row['last']>recent and row['count']>=8: abort(429,'Muitas tentativas. Aguarde 15 minutos.')
     count=row['count']+1 if row and row['last']>recent else 1
     db().execute('INSERT OR REPLACE INTO attempts VALUES(?,?,?)',(key,count,now()))
+def bootstrap_admin(email, password):
+    """Provisiona somente um banco vazio, mediante segredo privado do deploy."""
+    initial=os.environ.get('ADMIN_INITIAL_PASSWORD','')
+    if email!='fabianoalbers@gmail.com' or len(initial)<12 or not secrets.compare_digest(password.encode(),initial.encode()):
+        return
+    c=db(); locked=False; previous_role=g.role
+    try:
+        if POSTGRES:
+            c.conn.execute('SELECT pg_advisory_lock(73421897)'); locked=True
+            if c.execute("SELECT to_regclass('public.users') AS name").fetchone()['name'] is None:
+                init()
+        c.execute('BEGIN IMMEDIATE')
+        if c.execute('SELECT count(*) FROM users').fetchone()[0]==0:
+            g.role='Administrador'
+            c.execute('INSERT INTO users(email,password,role,verified) VALUES(?,?,?,1)',(email,generate_password_hash(password),'Administrador'))
+            g.uid=c.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone()['id']
+            audit('Administrador ativado pelo segredo inicial da hospedagem; sem confirmação por e-mail',g.uid)
+        c.commit()
+    except Exception:
+        c.rollback(); raise
+    finally:
+        g.role=previous_role; g.uid=None
+        if locked: c.conn.execute('SELECT pg_advisory_unlock(73421897)')
+
 @app.route('/entrar',methods=['GET','POST'])
 def login():
     if request.method=='POST':
-        email=textfield('email').lower(); limited('login:'+email)
+        email=textfield('email').lower()
+        bootstrap_admin(email,request.form.get('password',''))
+        if POSTGRES and db().execute("SELECT to_regclass('public.users') AS name").fetchone()['name'] is None:
+            flash('E-mail ou senha inválidos.'); return render_template('auth.html',mode='login')
+        limited('login:'+email)
         u=db().execute('SELECT * FROM users WHERE email=? AND active=1 AND verified=1',(email,)).fetchone()
         if u and check_password_hash(u['password'],request.form.get('password','')):
             session.clear(); session['uid']=u['id']; session.permanent=True; return redirect('/')
